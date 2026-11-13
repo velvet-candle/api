@@ -1,0 +1,155 @@
+openapi: 3.0.3
+info:
+  title: chat API
+  version: 0.1.0
+  description: Chatbot over market data. Answers stream as Server-Sent Events.
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        "200":
+          description: OK
+          content:
+            text/plain:
+              schema: { type: string }
+  /v1/models:
+    get:
+      operationId: listModels
+      summary: Models the client may pick for a chat
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [models]
+                properties:
+                  models:
+                    type: array
+                    items: { $ref: "#/components/schemas/Model" }
+  /v1/conversations:
+    get:
+      operationId: listConversations
+      summary: Conversations, most recently updated first
+      parameters:
+        - { name: limit, in: query, description: "Default 20, max 100", schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: offset, in: query, description: "Default 0", schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversations]
+                properties:
+                  conversations:
+                    type: array
+                    items: { $ref: "#/components/schemas/ConversationSummary" }
+        "400": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /v1/conversations/{id}:
+    get:
+      operationId: getConversation
+      summary: A conversation with all its messages
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Conversation" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /v1/chat:
+    post:
+      operationId: sendMessage
+      summary: Send a message and stream the answer (SSE)
+      description: |
+        Response is `text/event-stream`. Each event has `event: <type>` and `data: <json>`:
+        - `conversation` {"id"}: first event, the conversation used (new one if id was empty)
+        - `token` {"text"}: piece of the assistant answer
+        - `tool_call` {"id","name","arguments"}: the model asked for a tool
+        - `tool_result` {"id","name","content","error"}: what the tool returned
+        - `done` {}: answer finished and saved
+        - `error` {"error"}: the run failed
+        This operation is excluded from code generation; the handler is written by hand.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatRequest" }
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+components:
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        conversation_id: { type: string, format: uuid, description: "Empty: start a new conversation" }
+        message: { type: string, minLength: 1, maxLength: 4000 }
+        model: { type: string, description: "Model id from /v1/models. Default: the catalog default" }
+    Model:
+      type: object
+      required: [id, label, default]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        default: { type: boolean }
+    ConversationSummary:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Conversation:
+      type: object
+      required: [id, title, created_at, updated_at, messages]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/Message" }
+    Message:
+      type: object
+      required: [role, content, created_at]
+      properties:
+        role: { type: string, enum: [user, assistant, tool] }
+        content: { type: string }
+        tool_calls:
+          type: array
+          items: { $ref: "#/components/schemas/ToolCall" }
+        tool_call_id: { type: string, description: "For role=tool: which call this answers" }
+        created_at: { type: string, format: date-time }
+    ToolCall:
+      type: object
+      required: [id, name, arguments]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        arguments: { type: string, description: JSON-encoded arguments }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }

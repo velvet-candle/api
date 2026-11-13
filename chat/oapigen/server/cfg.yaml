@@ -1,0 +1,10 @@
+package: server
+generate:
+  models: true
+  gin-server: true
+  strict-server: true
+  embedded-spec: true
+output-options:
+  skip-prune: true
+  # /v1/chat là SSE, handler viết tay; type ChatRequest vẫn được sinh từ components.
+  exclude-operation-ids: [sendMessage]
