@@ -1,0 +1,94 @@
+openapi: 3.0.3
+info:
+  title: market API
+  version: 0.1.0
+  description: Market data (OHLCV candles) served by the market service.
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        "200":
+          description: OK
+          content:
+            text/plain:
+              schema: { type: string }
+  /v1/series:
+    get:
+      operationId: listSeries
+      summary: Available candle series (symbol + timeframe, time range, count)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series]
+                properties:
+                  series:
+                    type: array
+                    items: { $ref: "#/components/schemas/Series" }
+        "500": { $ref: "#/components/responses/Error" }
+  /v1/candles:
+    get:
+      operationId: getCandles
+      summary: Candles of a symbol, ascending by time
+      parameters:
+        - { name: symbol, in: query, required: true, schema: { type: string, example: AAPL } }
+        - { name: timeframe, in: query, schema: { $ref: "#/components/schemas/Timeframe" } }
+        - { name: from, in: query, description: "Default: unbounded", schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: "Default: now", schema: { type: string, format: date-time } }
+        - { name: limit, in: query, description: "Latest N candles within the range. Default 300, max 5000", schema: { type: integer, minimum: 1, maximum: 5000 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [symbol, timeframe, candles]
+                properties:
+                  symbol: { type: string }
+                  timeframe: { $ref: "#/components/schemas/Timeframe" }
+                  candles:
+                    type: array
+                    items: { $ref: "#/components/schemas/Candle" }
+        "400": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+components:
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Timeframe:
+      type: string
+      enum: ["1d"]
+      default: "1d"
+    Candle:
+      type: object
+      required: [t, o, h, l, c, v]
+      properties:
+        t: { type: string, format: date-time, description: Candle open time (UTC) }
+        o: { type: number, format: double }
+        h: { type: number, format: double }
+        l: { type: number, format: double }
+        c: { type: number, format: double }
+        v: { type: number, format: double }
+    Series:
+      type: object
+      required: [symbol, timeframe, count, first, last]
+      properties:
+        symbol: { type: string }
+        timeframe: { $ref: "#/components/schemas/Timeframe" }
+        count: { type: integer, format: int64 }
+        first: { type: string, format: date-time }
+        last: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
