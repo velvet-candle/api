@@ -65,6 +65,21 @@ type GetCandlesParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListSeriesParams defines parameters for ListSeries.
+type ListSeriesParams struct {
+	// Symbols Comma-separated symbols, e.g. AAPL,MSFT. Default: all
+	Symbols *[]string `form:"symbols,omitempty" json:"symbols,omitempty"`
+
+	// Timeframe Default: all timeframes
+	Timeframe *Timeframe `form:"timeframe,omitempty" json:"timeframe,omitempty"`
+
+	// Limit Default 100, max 1000
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Default 0
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // RequestEditorFn  is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
@@ -145,7 +160,7 @@ type ClientInterface interface {
 	GetCandles(ctx context.Context, params *GetCandlesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListSeries request
-	ListSeries(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListSeries(ctx context.Context, params *ListSeriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 func (c *Client) Health(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -172,8 +187,8 @@ func (c *Client) GetCandles(ctx context.Context, params *GetCandlesParams, reqEd
 	return c.Client.Do(req)
 }
 
-func (c *Client) ListSeries(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListSeriesRequest(c.Server)
+func (c *Client) ListSeries(ctx context.Context, params *ListSeriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListSeriesRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +336,7 @@ func NewGetCandlesRequest(server string, params *GetCandlesParams) (*http.Reques
 }
 
 // NewListSeriesRequest generates requests for ListSeries
-func NewListSeriesRequest(server string) (*http.Request, error) {
+func NewListSeriesRequest(server string, params *ListSeriesParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -337,6 +352,76 @@ func NewListSeriesRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Symbols != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", false, "symbols", runtime.ParamLocationQuery, *params.Symbols); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Timeframe != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "timeframe", runtime.ParamLocationQuery, *params.Timeframe); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "limit", runtime.ParamLocationQuery, *params.Limit); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "offset", runtime.ParamLocationQuery, *params.Offset); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
@@ -397,7 +482,7 @@ type ClientWithResponsesInterface interface {
 	GetCandlesWithResponse(ctx context.Context, params *GetCandlesParams, reqEditors ...RequestEditorFn) (*GetCandlesResponse, error)
 
 	// ListSeriesWithResponse request
-	ListSeriesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListSeriesResponse, error)
+	ListSeriesWithResponse(ctx context.Context, params *ListSeriesParams, reqEditors ...RequestEditorFn) (*ListSeriesResponse, error)
 }
 
 type HealthResponse struct {
@@ -455,6 +540,7 @@ type ListSeriesResponse struct {
 	JSON200      *struct {
 		Series []Series `json:"series"`
 	}
+	JSON400 *Error
 	JSON500 *Error
 }
 
@@ -493,8 +579,8 @@ func (c *ClientWithResponses) GetCandlesWithResponse(ctx context.Context, params
 }
 
 // ListSeriesWithResponse request returning *ListSeriesResponse
-func (c *ClientWithResponses) ListSeriesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListSeriesResponse, error) {
-	rsp, err := c.ListSeries(ctx, reqEditors...)
+func (c *ClientWithResponses) ListSeriesWithResponse(ctx context.Context, params *ListSeriesParams, reqEditors ...RequestEditorFn) (*ListSeriesResponse, error) {
+	rsp, err := c.ListSeries(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -583,6 +669,13 @@ func ParseListSeriesResponse(rsp *http.Response) (*ListSeriesResponse, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Error

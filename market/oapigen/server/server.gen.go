@@ -71,6 +71,21 @@ type GetCandlesParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListSeriesParams defines parameters for ListSeries.
+type ListSeriesParams struct {
+	// Symbols Comma-separated symbols, e.g. AAPL,MSFT. Default: all
+	Symbols *[]string `form:"symbols,omitempty" json:"symbols,omitempty"`
+
+	// Timeframe Default: all timeframes
+	Timeframe *Timeframe `form:"timeframe,omitempty" json:"timeframe,omitempty"`
+
+	// Limit Default 100, max 1000
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Default 0
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -79,9 +94,9 @@ type ServerInterface interface {
 	// Candles of a symbol, ascending by time
 	// (GET /v1/candles)
 	GetCandles(c *gin.Context, params GetCandlesParams)
-	// Available candle series (symbol + timeframe, time range, count)
+	// Available candle series (symbol + timeframe, time range, count), sorted by symbol
 	// (GET /v1/series)
-	ListSeries(c *gin.Context)
+	ListSeries(c *gin.Context, params ListSeriesParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -174,6 +189,43 @@ func (siw *ServerInterfaceWrapper) GetCandles(c *gin.Context) {
 // ListSeries operation middleware
 func (siw *ServerInterfaceWrapper) ListSeries(c *gin.Context) {
 
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSeriesParams
+
+	// ------------- Optional query parameter "symbols" -------------
+
+	err = runtime.BindQueryParameter("form", false, false, "symbols", c.Request.URL.Query(), &params.Symbols)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter symbols: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "timeframe" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "timeframe", c.Request.URL.Query(), &params.Timeframe)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter timeframe: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", c.Request.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "offset", c.Request.URL.Query(), &params.Offset)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -181,7 +233,7 @@ func (siw *ServerInterfaceWrapper) ListSeries(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.ListSeries(c)
+	siw.Handler.ListSeries(c, params)
 }
 
 // GinServerOptions provides options for the Gin server.
@@ -275,6 +327,7 @@ func (response GetCandles500JSONResponse) VisitGetCandlesResponse(w http.Respons
 }
 
 type ListSeriesRequestObject struct {
+	Params ListSeriesParams
 }
 
 type ListSeriesResponseObject interface {
@@ -292,7 +345,16 @@ func (response ListSeries200JSONResponse) VisitListSeriesResponse(w http.Respons
 	return json.NewEncoder(w).Encode(response)
 }
 
-type ListSeries500JSONResponse struct{ ErrorJSONResponse }
+type ListSeries400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListSeries400JSONResponse) VisitListSeriesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListSeries500JSONResponse Error
 
 func (response ListSeries500JSONResponse) VisitListSeriesResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
@@ -309,7 +371,7 @@ type StrictServerInterface interface {
 	// Candles of a symbol, ascending by time
 	// (GET /v1/candles)
 	GetCandles(ctx context.Context, request GetCandlesRequestObject) (GetCandlesResponseObject, error)
-	// Available candle series (symbol + timeframe, time range, count)
+	// Available candle series (symbol + timeframe, time range, count), sorted by symbol
 	// (GET /v1/series)
 	ListSeries(ctx context.Context, request ListSeriesRequestObject) (ListSeriesResponseObject, error)
 }
@@ -379,8 +441,10 @@ func (sh *strictHandler) GetCandles(ctx *gin.Context, params GetCandlesParams) {
 }
 
 // ListSeries operation middleware
-func (sh *strictHandler) ListSeries(ctx *gin.Context) {
+func (sh *strictHandler) ListSeries(ctx *gin.Context, params ListSeriesParams) {
 	var request ListSeriesRequestObject
+
+	request.Params = params
 
 	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
 		return sh.ssi.ListSeries(ctx, request.(ListSeriesRequestObject))
@@ -406,20 +470,22 @@ func (sh *strictHandler) ListSeries(ctx *gin.Context) {
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
+	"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",
+	"dilFcJ7iw6cTL34i/BMAAP//I7tkVxQNAAA=",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file
