@@ -71,9 +71,11 @@ paths:
       description: |
         Response is `text/event-stream`. Each event has `event: <type>` and `data: <json>`:
         - `conversation` {"id"}: first event, the conversation used (new one if id was empty)
+        - `step` {"step"}: the agent starts LLM call number N
         - `token` {"text"}: piece of the assistant answer
         - `tool_call` {"id","name","arguments"}: the model asked for a tool
         - `tool_result` {"id","name","content","error"}: what the tool returned
+        - `usage` {"step","prompt_tokens","completion_tokens"}: tokens used by step N (0 if the provider does not report)
         - `done` {}: answer finished and saved
         - `error` {"error"}: the run failed
         This operation is excluded from code generation; the handler is written by hand.
